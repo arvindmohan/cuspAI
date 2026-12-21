@@ -18,6 +18,9 @@ def test_warmer_half_overrides_latitude():
     p[:,3:9]=5
     x=np.c_[t,p]
     assert list(stats(x,[2,-2])['summer'])==[480,480]
+    assert list(classify(x,[2,-2]))==['BSk','BSk']
+    p[p==80]=110
+    x=np.c_[t,p]
     assert list(classify(x,[2,-2]))==['Cwb','Cwb']
 
 
