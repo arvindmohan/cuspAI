@@ -20,3 +20,10 @@ Native 10 m requests on an equal-area grid may involve about 100 billion pixel l
 Fixed model settings. Signed rule margins are measured value minus threshold. Inspect only rules on the relevant decision path. Exact seasonal temperature ties use latitude. Bootstrap limits condition on fitted predictions and resample 500 km blocks. Stability columns average three trials. Missing mixture results indicate failed convergence.
 
 After approval use python -m pytest test_study.py from this directory before the study. All inputs must be staged separately.
+
+Earth Engine cache lives outside Git at ~/Documents/cuspAI-data/earthengine.sqlite.
+The cells table holds JSON configuration, grid indices x and y, and values_json
+with A00–A63 means and coverage. Coordinates are lower-left grid indices in
+10 km units. Completed batches persist immediately. A matching sample uses
+no Earth Engine calls. Use versioned mask asset names when replacing masks.
+World basemap derived from Natural Earth low-resolution public-domain polygons.

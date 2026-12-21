@@ -33,23 +33,29 @@ def prepare(root,project,n):
             d[key]=vrt.read(1,masked=True)[839-d.y.values,d.x.values+1730].filled(np.nan)
     d=pd.DataFrame(d.drop(columns=['geometry','index_right']))
     d.to_csv(root/'candidates.csv',index=False)
-    ee.Initialize(project=project)
-    image=ee.ImageCollection('GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL').filterDate('2022-01-01','2023-01-01').mosaic()
-    polygons=ee.FeatureCollection((root/'land_asset.txt').read_text().strip())
-    mask=ee.Image.constant(0).byte().paint(polygons,1)
-    image=image.updateMask(mask)
-    image=image.addBands(image.select(0).mask().unmask(0,False).updateMask(mask).rename('coverage'))
-    parts=[]
-    for i in range(0,n,100):
-        path=root/f'land10-{i}.csv'
-        if not path.exists():
-            features=[ee.Feature(ee.Geometry.Rectangle([r.x*10000,r.y*10000,(r.x+1)*10000,(r.y+1)*10000],
-                      'EPSG:8857',False),{'id':int(r.id)}) for r in d.iloc[i:i+100].itertuples()]
-            result=image.reduceRegions(collection=ee.FeatureCollection(features),reducer=ee.Reducer.mean(),
-                                       scale=10,crs='EPSG:8857',tileScale=4).getInfo()
-            pd.DataFrame([f['properties'] for f in result['features']]).to_csv(path,index=False)
-        parts.append(pd.read_csv(path))
-    full=d.merge(pd.concat(parts),on='id',validate='one_to_one',how='left')
+    from ae_cache import cached_cells
+    asset=(root/'land_asset.txt').read_text().strip()
+    config=dict(collection='GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL',year=2022,
+                mask=asset,grid='EPSG:8857',cell_m=10000,scale=10,version=1)
+    image=None
+
+    def fetch(batch):
+        nonlocal image
+        if image is None:
+            ee.Initialize(project=project)
+            image=ee.ImageCollection(config['collection']).filterDate('2022-01-01','2023-01-01').mosaic()
+            mask=ee.Image.constant(0).byte().paint(ee.FeatureCollection(asset),1)
+            image=image.updateMask(mask)
+            image=image.addBands(image.select(0).mask().unmask(0,False).updateMask(mask).rename('coverage'))
+        features=[ee.Feature(ee.Geometry.Rectangle([r.x*10000,r.y*10000,(r.x+1)*10000,(r.y+1)*10000],
+                  'EPSG:8857',False),{'id':int(r.id)}) for r in batch.itertuples()]
+        result=image.reduceRegions(collection=ee.FeatureCollection(features),reducer=ee.Reducer.mean(),
+                                   scale=10,crs='EPSG:8857',tileScale=4).getInfo()
+        return pd.DataFrame([f['properties'] for f in result['features']])
+
+    cache=Path.home()/'Documents'/'cuspAI-data'/'earthengine.sqlite'
+    cells=cached_cells(d,cache,config,fetch)
+    full=d.merge(cells,on='id',validate='one_to_one',how='left')
     full.to_csv(root/'coverage.csv',index=False)
     full.dropna(subset=MONTHS+['elevation']+[f'A{i:02}' for i in range(64)]+['coverage']).to_csv(root/'input.csv',index=False)
 

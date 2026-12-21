@@ -45,3 +45,19 @@ def test_cluster_agreement(tmp_path):
     scores=pd.read_csv(tmp_path/'agreement.csv').set_index('partition')
     assert scores.loc['km-5-ridge','vs_observed']==1
     assert pd.read_csv(tmp_path/'overlap-km-5-ridge.csv',index_col=0).values.sum()==len(d)
+
+
+def test_cache(tmp_path):
+    from ae_cache import cached_cells,BANDS
+    calls=[]
+    def fetch(batch):
+        calls.extend(batch.x)
+        return pd.DataFrame({k:batch.x for k in BANDS}).assign(id=batch.id)
+    def load(xs,year=2022):
+        return cached_cells(pd.DataFrame(dict(x=xs,y=0,id=range(len(xs)))),
+                            tmp_path/'cells.sqlite',dict(year=year),fetch)
+    load([1,2])
+    assert list(load([2,1]).A00)==[2,1]
+    load([1,3])
+    load([1],2023)
+    assert calls==[1,2,3,1]
