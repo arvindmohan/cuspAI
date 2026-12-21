@@ -15,7 +15,7 @@ from climate import MONTHS, stats, classify
 from report import render
 
 AE=[f'A{i:02}' for i in range(64)]
-G=['lat','lon','elevation']
+G=['lat','abs_lat','sin_lon','cos_lon','elevation']
 
 
 def splits(d,group):
@@ -87,18 +87,26 @@ def cluster(d,spaces,ref,dest):
                     z=StandardScaler().fit_transform(z.reshape(-1,24))
                 def fit(seed,idx):
                     model=(KMeans(k,n_init=5,random_state=seed) if method=='km'
-                           else GaussianMixture(k,covariance_type='diag',random_state=seed))
+                           else GaussianMixture(k,max_iter=500,reg_covar=1e-5,covariance_type='diag',random_state=seed))
                     model.fit(z[idx])
                     if method=='gmm' and not model.converged_:
-                        raise RuntimeError(key+' did not converge')
+                        return None
                     return model.predict(z)
                 c=fit(42,slice(None))
+                if c is None:
+                    results.append([key]+[np.nan]*5)
+                    continue
                 labels[key]=c
-                baseline=labels[f'{method}-{k}-observed']
+                baseline=labels.get(f'{method}-{k}-observed')
                 ari=m.adjusted_rand_score
-                keep=~d.block.isin(pd.Series(d.block.unique()).sample(frac=.2,random_state=17))
+                seeds,subsets=[],[]
+                for seed in (17,31,53):
+                    keep=~d.block.isin(pd.Series(d.block.unique()).sample(frac=.2,random_state=seed))
+                    for target_list,idx in [(seeds,slice(None)),(subsets,keep)]:
+                        trial=fit(seed if target_list is seeds else 42,idx)
+                        target_list.append(np.nan if trial is None else ari(c,trial))
                 results.append([key,ari(target,c),m.normalized_mutual_info_score(target,c),
-                                ari(baseline,c),ari(c,fit(17,slice(None))),ari(c,fit(42,keep))])
+                                ari(baseline,c) if baseline is not None else np.nan,np.mean(seeds),np.mean(subsets)])
                 pd.crosstab(target,c).to_csv(dest/f'overlap-{key}.csv')
     labels.to_csv(dest/'clusters.csv',index=False)
     pd.DataFrame(results,columns=['partition','ARI','NMI','vs_observed','seed_ARI','subset_ARI']).to_csv(dest/'agreement.csv',index=False)
@@ -106,6 +114,9 @@ def cluster(d,spaces,ref,dest):
 
 def run(source,dest):
     d=pd.read_csv(source)
+    d['abs_lat']=d.lat.abs()
+    d['sin_lon']=np.sin(np.radians(d.lon))
+    d['cos_lon']=np.cos(np.radians(d.lon))
     columns=['id','block','continent','coverage',*G,*AE,*MONTHS]
     if d.id.duplicated().any() or d[columns].isna().any().any():
         raise ValueError('Require unique complete rows. See README.')
@@ -147,6 +158,8 @@ def run(source,dest):
     pd.DataFrame(rows,columns='run region variable metric value low high'.split()).to_csv(dest/'scores.csv',index=False)
     pd.DataFrame(accuracy,columns='run letters accuracy balanced macro_F1 clipped_fraction'.split()).to_csv(dest/'accuracy.csv',index=False)
     maps.to_csv(dest/'maps.csv',index=False)
+    from validation import validate
+    validate(source,dest,d,maps,spaces,splits,predict,scores)
     cluster(d,spaces,ref,dest)
     render(dest)
 

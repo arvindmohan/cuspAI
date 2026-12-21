@@ -42,7 +42,7 @@ def render(folder):
     for col in ['coverage','ridge-mean','xgb-mean','ridge-annual','xgb-annual']:
         if col=='coverage':
             draw(d,col,d[col],cmap='viridis',vmin=0,vmax=1)
-            note='Fraction of sampled subpixels with valid embeddings.'
+            note='Fraction of land pixels with embeddings in retained cells.'
         else:
             lim=max(.001,d[col].abs().quantile(.98))
             draw(d,col,d[col],cmap='RdBu_r',vmin=-lim,vmax=lim)
@@ -60,6 +60,51 @@ def render(folder):
     for key in c.columns[3:]:
         draw(c,key,c[key],cmap='turbo')
         figure(key,key,'Colors distinguish clusters within this map only. Use the overlap counts to identify their climate composition.','overlap-'+key)
+    population=pd.read_csv(folder/'coverage.csv')
+    draw(population,'Sample retention',population.included.map({True:'#139184',False:'#dc5232'}))
+    figure('retention','Which locations were excluded?',f'Orange marks excluded cells. Retained {population.included.mean():.1%} of {len(population):,} candidates. See retention.csv for class and continent counts.','coverage')
+    draw(d,'Longitude sectors',d.fold,cmap='tab10')
+    figure('sectors','Five spatial holdouts','Each color corresponds to one test sector. The 100 km exclusion buffer applies separately to each split.','maps')
+    regional=pd.read_csv(folder/'scores.csv')
+    for var in ['mean','annual']:
+        tab=regional[(regional.metric=='r2')&(regional.variable==var)&regional.run.str.startswith('continent-')]
+        tab.pivot(index='region',columns='run',values='value').plot.bar(figsize=(11,5))
+        figure('regions-'+var,var+' · continental R²','Global pools held-out predictions. Individual continent scores use local variance, so a narrow range can lower R².','scores')
+    for method in ['ridge','xgb']:
+        a=s[s.run=='fold-'+method+'-AE'].set_index('variable').iloc[:24]
+        b=s[s.run=='fold-'+method+'-geo'].set_index('variable').loc[a.index]
+        plt.figure(figsize=(11,4))
+        plt.vlines(a.index,a.low,a.high,color='#009282')
+        plt.scatter(a.index,a.value,label='AE')
+        plt.scatter(a.index,b.value,label='Geography')
+        plt.legend()
+        figure('interval-'+method,method+' · spatial uncertainty',f'AE exceeds geography on {(a.value>b.value).sum()} of 24 targets. Bars show 95% spatial bootstrap intervals for AE R². These comparisons are descriptive.','scores')
+    codes=sorted(set(d.observed)|set(d.ridge)|set(d.xgb))
+    for name in ['observed','ridge','xgb']:
+        draw(d,name,pd.Categorical(d[name],categories=codes).codes,cmap='turbo',vmin=-.5,vmax=len(codes)-.5)
+        plt.colorbar(ticks=range(len(codes))).ax.set_yticklabels(codes,fontsize=7)
+        figure('full-'+name,name+' · full classes','Shared class colors across the three maps.','maps')
+        if name!='observed':
+            wrong=d[name]!=d.observed
+            draw(d,name,np.where(wrong,'#dc5232','#bcd5dc'))
+            figure('errors-'+name,name+' · classification errors',f'Orange marks the {wrong.mean():.1%} of retained cells with a different full class. thresholds.csv gives signed distances to rule boundaries.','maps')
+    beck=pd.read_csv(folder/'beck.csv')
+    valid=beck.beck.notna()
+    html.append(f'<p>Published Beck map (1991–2020, 1 km, modal class per cell) covers {valid.mean():.1%} of retained cells. WorldClim reference agreement there is {(beck.observed[valid]==beck.beck[valid]).mean():.1%}. Differences include period and resolution.</p>')
+    era=pd.read_csv(folder/'sensitivity.csv')
+    era=era[(era.region=='global')&(era.metric=='r2')&era.variable.isin(['mean','annual'])]
+    html.append('<h3>ERA5-Land period sensitivity</h3><p>Annual temperature mean and precipitation total R² on shared sites, 1971–2000 versus 1991–2020.</p>'+era.round(3).to_html(index=False))
+    for path in sorted(folder.glob('*.csv')):
+        if not path.name.startswith(('confusion-fold','overlap-')):
+            continue
+        counts=pd.read_csv(path,index_col=0)
+        shares=counts.div(counts.sum(axis=1),axis=0)
+        plt.figure(figsize=(9,7))
+        plt.imshow(shares,aspect='auto',vmin=0,vmax=1,cmap='Blues')
+        plt.xticks(range(len(counts.columns)),counts.columns,rotation=90)
+        plt.yticks(range(len(counts)),counts.index)
+        plt.colorbar()
+        figure(path.stem,path.stem,'Each row is one reference climate. Dark cells show where its samples concentrate across predicted classes or cluster IDs. CSV contains counts.',path.stem)
     html.append('<h2>Individual files</h2><nav>')
     for path in sorted(folder.glob('*.csv')):
         html.append(f'<a href="{path.name}">{path.name}</a><br>')

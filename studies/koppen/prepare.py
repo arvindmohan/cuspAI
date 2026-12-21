@@ -25,29 +25,33 @@ def prepare(root,project,n):
     ll=d.to_crs(4326)
     d['lon'],d['lat']=ll.geometry.x,ll.geometry.y
     d['block']=(d.x//50).astype(str)+'_'+(d.y//50).astype(str)
-    for key in MONTHS+['elevation']:
+    extra=[period+'_'+k for period in ('era1971','era1991') for k in MONTHS]
+    for key in MONTHS+['elevation','beck']+extra:
         with rasterio.open(root/(key+'.tif')) as src, WarpedVRT(src,crs='EPSG:8857',
              transform=rasterio.transform.from_origin(-17300000,8400000,10000,10000),
-             width=3460,height=1680,dtype='float32',nodata=-9999,resampling=Resampling.average) as vrt:
+             width=3460,height=1680,dtype='float32',nodata=-9999,resampling=Resampling.mode if key=="beck" else Resampling.average) as vrt:
             d[key]=vrt.read(1,masked=True)[839-d.y.values,d.x.values+1730].filled(np.nan)
     d=pd.DataFrame(d.drop(columns=['geometry','index_right']))
     d.to_csv(root/'candidates.csv',index=False)
     ee.Initialize(project=project)
     image=ee.ImageCollection('GOOGLE/SATELLITE_EMBEDDING/V1/ANNUAL').filterDate('2022-01-01','2023-01-01').mosaic()
-    image=image.addBands(image.select(0).mask().unmask(0,False).rename('coverage'))
+    polygons=ee.FeatureCollection((root/'land_asset.txt').read_text().strip())
+    mask=ee.Image.constant(0).byte().paint(polygons,1)
+    image=image.updateMask(mask)
+    image=image.addBands(image.select(0).mask().unmask(0,False).updateMask(mask).rename('coverage'))
     parts=[]
     for i in range(0,n,100):
-        path=root/f'ae-{i}.csv'
+        path=root/f'land10-{i}.csv'
         if not path.exists():
             features=[ee.Feature(ee.Geometry.Rectangle([r.x*10000,r.y*10000,(r.x+1)*10000,(r.y+1)*10000],
                       'EPSG:8857',False),{'id':int(r.id)}) for r in d.iloc[i:i+100].itertuples()]
             result=image.reduceRegions(collection=ee.FeatureCollection(features),reducer=ee.Reducer.mean(),
-                                       scale=250,crs='EPSG:8857',tileScale=4).getInfo()
+                                       scale=10,crs='EPSG:8857',tileScale=4).getInfo()
             pd.DataFrame([f['properties'] for f in result['features']]).to_csv(path,index=False)
         parts.append(pd.read_csv(path))
     full=d.merge(pd.concat(parts),on='id',validate='one_to_one',how='left')
     full.to_csv(root/'coverage.csv',index=False)
-    full.dropna().to_csv(root/'input.csv',index=False)
+    full.dropna(subset=MONTHS+['elevation']+[f'A{i:02}' for i in range(64)]+['coverage']).to_csv(root/'input.csv',index=False)
 
 
 if __name__=='__main__':

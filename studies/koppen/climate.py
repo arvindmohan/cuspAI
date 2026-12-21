@@ -5,7 +5,9 @@ MONTHS = [f'{v}{m:02}' for v in 'tp' for m in range(1,13)]
 
 def stats(x, lat):
     t,p = np.split(x,2,axis=1)
-    summer = ((np.arange(12)>=3)&(np.arange(12)<9)) == (np.asarray(lat)[:,None]>=0)
+    apr = (np.arange(12)>=3)&(np.arange(12)<9)
+    delta=t[:,apr].sum(1)-t[:,~apr].sum(1)
+    summer=apr == ((delta>0)|((delta==0)&(np.asarray(lat)>=0)))[:,None]
     s,w = (p[mask].reshape(-1,6) for mask in (summer,~summer))
     return dict(mean=t.mean(1), cold=t.min(1), hot=t.max(1),
                 amplitude=np.ptp(t,axis=1), warm=(t>10).sum(1),

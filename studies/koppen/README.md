@@ -9,4 +9,14 @@ Use a fresh environment with requirements.txt. Use a **new external input direct
 
 Open index.html locally. Keep CSVs and PNGs beside it. Raw predictions use sample IDs and preserve negative precipitation before clipping. Confusion and overlap counts use reference rows. Samples are equal-area land-center draws. Check coverage.csv for exclusions before interpreting global summaries.
 
-Review limitations: 250 m sampling approximates native 10 m means to reduce Earth Engine load. Check EPSG:8857 support and compare with native resolution on a small subset before scaling. Coverage includes water where AE exists. Longitude sectors use a 100 km point buffer. Fixed hyperparameters avoid tuning on test regions. Confidence limits resample 500 km blocks conditional on fitted predictions. Repeated clustering and continent holdouts may be expensive. No automatic download of reference rasters. ERA5 period sensitivity, external Beck comparison and boundary-distance diagnostics remain separate follow-ups.
+Additional required inputs in the same directory
+
+- land_asset.txt containing the Earth Engine feature collection ID for the matching land mask.
+- era1971_t01.tif through era1971_p12.tif and equivalent era1991 files. Supply all 24 monthly normals per period (1971–2000 and 1991–2020) in °C and mm/month with nodata set. Both use the same complete cases and buffered sectors.
+- beck.tif (Beck 1991–2020, 1 km) and beck_codes.csv with code,label columns mapping valid raster values to Köppen codes. Mode resampling approximates dominant class.
+
+Native 10 m requests on an equal-area grid may involve about 100 billion pixel locations. Check service limits, projection support and cost before launch. No fallback to coarser sampling. Always use a fresh directory when inputs change. Coverage is conditional on land. Retained cells have equal weight. Interpret coastal and incomplete coverage separately.
+
+Fixed model settings. Signed rule margins are measured value minus threshold. Inspect only rules on the relevant decision path. Exact seasonal temperature ties use latitude. Bootstrap limits condition on fitted predictions and resample 500 km blocks. Stability columns average three trials. Missing mixture results indicate failed convergence.
+
+After approval use python -m pytest test_study.py from this directory before the study. All inputs must be staged separately.
