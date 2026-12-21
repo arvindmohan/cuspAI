@@ -18,7 +18,7 @@ def render(folder, synthetic=False):
     <aside>{demo}</aside><h1>Can satellite embeddings recover climate?</h1>
     <p>We hide one longitude sector at a time, train outside it and predict its climate from 64 AlphaEarth (AE) numbers per site. We repeat across five sectors. This tests whether a relationship learned elsewhere transfers to a new place.</p>''']
     if synthetic:
-        html.append('<p>For this software check we created the embeddings directly from the climate values. A linear model can reverse that calculation. Random coordinates include oceans. Neither the scores nor the patterns represent Earth.</p>')
+        html.append('<p>For this software check we created the embeddings directly from the climate values. A linear model can reverse that calculation. The map shows only generated coordinates on land. Other figures use the full synthetic sample. Neither the scores nor the patterns represent Earth.</p>')
     def finish(name,title,guide,result,data):
         plt.tight_layout()
         plt.savefig(folder/(name+'.png'),dpi=160)
@@ -65,6 +65,9 @@ def render(folder, synthetic=False):
            'We apply identical Köppen rules twice, first to the reference climate and then to the predicted monthly values. For example, a non-arid place with a warm summer could switch from temperate to continental if its coldest month shifts from +0.2°C to −0.2°C.',
            'Each bar gives the share of sites with matching labels. Broad groups include tropical and dry climates. Exact classes also distinguish features such as dry summers. A large drop indicates that finer distinctions are harder to recover. Even a small temperature error can change a label near a cutoff.','accuracy')
     world=gp.read_file(Path(__file__).with_name('world.geojson'))
+    if synthetic:
+        points=gp.points_from_xy(d.lon,d.lat)
+        d=d.loc[points.within(world.geometry.union_all())].copy()
     fig,ax=plt.subplots(figsize=(10,5))
     ax.set_facecolor('#e6f2fa')
     world.plot(ax=ax,color='#faf7ef',edgecolor='#a5a8a5',linewidth=.4)
@@ -76,7 +79,7 @@ def render(folder, synthetic=False):
     ax.legend(loc='lower center',bbox_to_anchor=(.5,1),ncol=3,markerscale=1 if len(d)<2000 else 5)
     finish('where','3 · Where do both models struggle?',
            'Each dot compares both models with the exact reference class. Red means both missed it. Yellow means only one missed. Blank areas have no retained sample.',
-           f'Both models missed {(errors==2).mean():.1%} of sites. On real data, concentrations of red would identify places to check for near-threshold errors or sparse observations. The map alone cannot distinguish these explanations. Basemap by Natural Earth.','maps')
+           f'Among {len(d):,} mapped sites, both models missed {(errors==2).mean():.1%} of sites. On real data, concentrations of red would identify places to check for near-threshold errors or sparse observations. The map alone cannot distinguish these explanations. Basemap by Natural Earth.','maps')
     a=read('agreement').set_index('partition')
     fig,ax=plt.subplots(figsize=(9,3.6))
     for j,k in enumerate([5,30]):
