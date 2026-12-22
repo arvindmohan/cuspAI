@@ -1,0 +1,6 @@
+-r requirements.txt
+pyarrow
+requests
+cdsapi
+xarray
+netCDF4

@@ -3,7 +3,11 @@ pandas
 matplotlib
 scikit-learn
 xgboost
-earthengine-api
 geopandas
 rasterio
 pytest
+pyproj
+cvxpy
+scipy
+clarabel
+pyarrow

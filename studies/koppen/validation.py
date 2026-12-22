@@ -44,7 +44,7 @@ def validate(source,dest,d,maps,spaces,splits,predict,scores):
     for period in periods:
         y=sub[[period+'_'+k for k in MONTHS]].to_numpy(float)
         for method in ['ridge','xgb']:
-            p=predict(spaces['AE'][mask.to_numpy()],y,folds,method)
+            p=predict(spaces['AE'][mask.to_numpy()],y,folds,method,dest/"checkpoints"/f"{period}-{method}")
             p[:,12:]=p[:,12:].clip(0)
             pd.DataFrame(p,index=sub.id,columns=MONTHS).to_csv(dest/f'{period}-{method}.csv')
             records.extend((period,method,*row) for row in scores(sub,y,p,'fold'))
