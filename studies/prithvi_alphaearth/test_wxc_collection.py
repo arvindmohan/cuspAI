@@ -152,3 +152,76 @@ class Tests(unittest.TestCase):
             (moved / "model" / WEIGHTS).unlink()
             with self.assertRaises(ValueError):
                 open_bundle(moved, pin)
+
+    def test_geographic_holdouts(self):
+        from design_wxc import spatial_splits, distance_km
+
+        sites = [
+            dict(id=str(i), lat=0, lon=x)
+            for i, x in enumerate([179.8, -179.8, 2, 3, 44, 85, 125, -30, -65, -100])
+        ]
+        folds = spatial_splits(sites, 42)
+        self.assertLess(distance_km(sites[0], sites[1]), 50)
+        self.assertEqual(
+            sorted(i for f in folds for i in f["test"]), sorted(s["id"] for s in sites)
+        )
+        for f in folds:
+            self.assertEqual("2" in f["test"], "3" in f["test"])
+            self.assertEqual(
+                len(set(f["train"] + f["test"] + f["buffered"])), len(sites)
+            )
+            for i in f["test"]:
+                for j in f["train"]:
+                    self.assertGreaterEqual(
+                        distance_km(sites[int(i)], sites[int(j)]), 250
+                    )
+        self.assertTrue(
+            any("0" in f["buffered"] or "1" in f["buffered"] for f in folds)
+        )
+
+    def test_seasonal_coverage(self):
+        path = self.base / "site"
+        sid = IDS[0]
+        data = daily(sid).replace("  205   ", "  305   ", 31)
+        path.write_text(data)
+        result = collect.targets(path, sid, 2020)
+        self.assertAlmostEqual(result["mean_tmax_c"], 20.5 + 310 / 366)
+        self.assertEqual(result["tmax_range_c"], 10)
+        path.write_text(data.replace("  305   ", "-9999   ", 7))
+        result = collect.targets(path, sid, 2020)
+        self.assertIsNone(result["mean_tmax_c"])
+        self.assertIsNone(result["tmax_range_c"])
+        self.assertEqual(result["tmax_c"], 30.5)
+
+    def test_support_by_target(self):
+        from design_wxc import spatial_splits, support
+        from offline_wxc import check_support
+
+        sites = [
+            dict(id=str(i), lat=-65 + 20 * (i // 18), lon=-175 + 20 * (i % 18))
+            for i in range(108)
+        ]
+        splits = spatial_splits(sites, 42)
+        rows = [
+            dict(
+                id=s["id"],
+                mean=[0] * 64,
+                coverage=1,
+                mean_tmax_c=i / 2,
+                canopy_pct=i % 100,
+                snow_days=None,
+                tmax_range_c=5,
+                tmax_c=20,
+            )
+            for i, s in enumerate(sites)
+        ]
+        cfg = read(collect.HERE / "spatial.json")
+        self.assertEqual(len(plan(cfg)["assets"]), 81)
+        probes = support(sites, rows, splits)
+        self.assertFalse(probes["snow_days"]["ready"])
+        check_support({2020: dict(probes=probes)}, cfg)
+        for sid in splits[0]["test"]:
+            rows[int(sid)]["coverage"] = 0.1
+        probes = support(sites, rows, splits)
+        with self.assertRaisesRegex(ValueError, "Insufficient support"):
+            check_support({2020: dict(probes=probes)}, cfg)

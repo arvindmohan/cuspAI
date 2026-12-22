@@ -1,5 +1,6 @@
 {
-  "version": "pilot-2020-v1",
+  "version": "pilot-2020-v2",
+  "purpose": "smoke",
   "years": [2020],
   "days": [15],
   "hours_utc": [6],

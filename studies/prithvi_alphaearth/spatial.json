@@ -1,0 +1,10 @@
+{
+  "version": "spatial-2020-v2",
+  "purpose": "spatial",
+  "years": [2020],
+  "days": [15],
+  "hours_utc": [6, 18],
+  "max_sites": 512,
+  "seed": 42,
+  "assumptions": "Exploratory spatial transfer. Two six-hour pairs per sampled day. Test annual mean daily maximum air temperature and canopy cover first. Snow, seasonal range and absolute maxima are secondary. No event reconstruction or temporal transfer."
+}

@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from design_wxc import DESIGN, TARGETS, PRIMARY, spatial_splits, support
 
 MODEL = "ibm-nasa-geospatial/Prithvi-WxC-1.0-2300M"
 REV = "e2f62b3e19890f1a5e225bb123acb4b33df85ef8"
@@ -45,9 +46,12 @@ def require(ok, message):
 def plan(cfg):
     require(
         set(cfg)
-        == set("version years days hours_utc max_sites seed assumptions".split()),
+        == set(
+            "version years days hours_utc max_sites seed assumptions purpose".split()
+        ),
         "Check config keys",
     )
+    require(cfg["purpose"] in ("smoke", "spatial"), "Expected smoke or spatial")
     for key, options in [
         ("years", range(2017, 2100)),
         ("days", range(1, 32)),
@@ -99,6 +103,7 @@ def plan(cfg):
                         )
     return dict(
         config=cfg,
+        probe_design=DESIGN,
         model=MODEL,
         revision=REV,
         implementation=CODE,
@@ -119,6 +124,7 @@ def required_files(p, sites):
         "sources.json",
         "collection.jsonl",
         "sites.json",
+        "splits.json",
         "selection.json",
         "methods.md",
         "scripts.json",
@@ -158,14 +164,32 @@ def validate(root):
             file.stat().st_size > 0 and digest(file) == source["sha256"],
             f"Changed source {name}",
         )
-    review(root)
+    check_support(review(root), cfg)
     return expected
+
+
+def check_support(summary, cfg):
+    for y, row in summary.items():
+        for target in PRIMARY:
+            probe = row["probes"][target]
+            ok = (
+                probe["ready"]
+                if cfg["purpose"] == "spatial"
+                else probe["coverage"].get("eligible", 0) >= 2
+            )
+            require(
+                ok,
+                f"Insufficient support for {target} in {y}. Inspect review before downloading or freezing.",
+            )
 
 
 def review(root):
     """Check actual observation support before downloading the checkpoint."""
     cfg = read(root / "plan.json")["config"]
-    ids = [s["id"] for s in read(root / "sites.json")]
+    sites = read(root / "sites.json")
+    ids = [s["id"] for s in sites]
+    splits = read(root / "splits.json")
+    require(splits == spatial_splits(sites, cfg["seed"]), "Spatial split mismatch")
     counts = {}
     for y in cfg["years"]:
         rows = read(root / f"panel/{y}.json")
@@ -188,22 +212,14 @@ def review(root):
             require(
                 r["canopy_pct"] is None or 0 <= r["canopy_pct"] <= 100, "Bad canopy"
             )
-        counts[y] = {
-            key: sum(r["mean"] is not None and r[key] is not None for r in rows)
-            for key in ("tmax_c", "snow_days", "canopy_pct")
-        }
-        counts[y]["complete_all"] = sum(
-            all(
-                r[key] is not None
-                for key in ("mean", "point", "tmax_c", "snow_days", "canopy_pct")
-            )
-            for r in rows
+        counts[y] = dict(
+            probes=support(sites, rows, splits),
+            complete_all=sum(
+                r["coverage"] >= DESIGN["minimum_ae_coverage"]
+                and all(r[key] is not None for key in TARGETS)
+                for r in rows
+            ),
         )
-        for key in ("tmax_c", "snow_days", "canopy_pct"):
-            require(
-                counts[y][key] >= 2,
-                f"Insufficient paired data for {key} in {y}: {counts[y]}",
-            )
     return counts
 
 
@@ -255,6 +271,7 @@ def open_bundle(root, pin):
         model=root / "model",
         plan=read(root / "plan.json"),
         sites=read(root / "sites.json"),
+        splits=read(root / "splits.json"),
         panels={int(f.stem): read(f) for f in sorted((root / "panel").glob("*.json"))},
     )
 

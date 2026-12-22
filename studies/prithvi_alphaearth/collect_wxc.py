@@ -14,6 +14,7 @@ import time
 import urllib.request
 import zipfile
 from pathlib import Path
+from design_wxc import spatial_splits, TARGETS
 from offline_wxc import (
     MODEL,
     REV,
@@ -128,7 +129,17 @@ def targets(path, sid, year):
             valid[element][key] = v
     t, s = valid["TMAX"], valid["SNWD"]
     n = 365 + calendar.isleap(year)
+    # Avoid a seasonally biased estimate when observations are clustered.
+    monthly = [[v for (month, _), v in t.items() if month == m] for m in range(1, 13)]
+    enough = len(t) >= 0.95 * n and all(
+        len(v) >= 0.8 * calendar.monthrange(year, m)[1]
+        for m, v in enumerate(monthly, 1)
+    )
+    means = [sum(v) / len(v) / 10 for v in monthly] if enough else []
     return dict(
+        tmax_by_month_n=[len(v) for v in monthly],
+        mean_tmax_c=sum(t.values()) / (10 * len(t)) if enough else None,
+        tmax_range_c=max(means) - min(means) if enough else None,
         tmax_c=max(t.values()) / 10 if len(t) >= 0.95 * n else None,
         snow_days=sum(v > 0 for v in s.values()) if len(s) >= 0.95 * n else None,
         tmax_n=len(t),
@@ -295,7 +306,12 @@ def run(args):
         "scripts.json",
         {
             f: digest(HERE / f)
-            for f in ("collect_wxc.py", "offline_wxc.py", "requirements-collect.txt")
+            for f in (
+                "collect_wxc.py",
+                "offline_wxc.py",
+                "design_wxc.py",
+                "requirements-collect.txt",
+            )
         },
     )
     c.record("plan.json", p)
@@ -331,6 +347,7 @@ def run(args):
     )
     c.record("selection.json", counts)
     c.record("sites.json", sites)
+    c.record("splits.json", spatial_splits(sites, cfg["seed"]))
     print(counts)
     if args.action == "inventory":
         return
@@ -374,13 +391,15 @@ def run(args):
                 year=year,
                 **{
                     k: sum(r["mean"] is not None and r[k] is not None for r in panel)
-                    for k in ("tmax_c", "snow_days", "canopy_pct")
+                    for k in TARGETS
                 },
             )
     if args.action in ("collect", "model"):
-        from offline_wxc import review
+        from offline_wxc import review, check_support
 
-        print(json.dumps(review(args.root), indent=2))
+        summary = review(args.root)
+        print(json.dumps(summary, indent=2))
+        check_support(summary, cfg)
         archive = c.fetch("model-source.zip", ARCHIVE)
         with zipfile.ZipFile(archive) as z:
             require(
