@@ -1,0 +1,9 @@
+{
+  "version": "pilot-2020-v1",
+  "years": [2020],
+  "days": [15],
+  "hours_utc": [6],
+  "max_sites": 128,
+  "seed": 42,
+  "assumptions": "Feasibility only. One observation pair per month, station-based spatial holdout. No year transfer or short-event conclusions."
+}

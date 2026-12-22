@@ -2,6 +2,10 @@
 
 AlphaEarth already learns from monthly climate data, so the key question is what Prithvi WxC adds. Before building a single environmental embedding, we want to test which surface and atmospheric properties each model captures and whether combining them improves predictions in unfamiliar regions and years.
 
+## Phase 0 — collect once, analyze offline
+
+Start with the [collection and audit runbook](COLLECTION.md) and [pilot configuration](pilot.json). Only the connected collection stage accesses providers. Each analysis job must verify a local bundle against its independently saved manifest digest. See the [pilot inventory check](PILOT.md) for measured sizes and limitations.
+
 ## Five research questions
 
 - Which layers of the frozen Prithvi WxC encoder yield spatial features we can reliably map to geographic locations?
