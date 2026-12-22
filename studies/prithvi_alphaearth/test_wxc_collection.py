@@ -119,8 +119,17 @@ class Tests(unittest.TestCase):
             patch("importlib.metadata.version", return_value="test"),
         ):
             collect.run(args)
-            args.action = "collect"
+            from stage_wxc import stage
+
+            cache = self.base / "cache"
+            shutil.copytree(root, cache)
+            stage(cache)
+            args.action = "observations"
             collect.run(args)
+            with patch("urllib.request.urlopen", side_effect=AssertionError("fetch")):
+                stage(cache, root)
+                stage(cache, root)
+            args.action = "collect"
         with (
             patch("socket.socket", side_effect=AssertionError("network")),
             patch("urllib.request.urlopen", side_effect=AssertionError("fetch")),
