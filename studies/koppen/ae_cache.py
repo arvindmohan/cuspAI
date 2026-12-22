@@ -16,8 +16,8 @@ def cached_cells(d, path, config, fetch):
         found={(x,y): json.loads(row) for x,y,row in db.execute(
             'SELECT x,y,values_json FROM cells WHERE config=?',(namespace,))}
         missing=d.loc[[key not in found for key in keys]]
-        for start in range(0,len(missing),100):
-            batch=missing.iloc[start:start+100]
+        for start in range(0,len(missing),10):
+            batch=missing.iloc[start:start+10]
             response=fetch(batch).set_index('id',verify_integrity=True)
             if set(response.index)!=set(batch.id) or 'coverage' not in response:
                 raise ValueError('Incomplete response. Batch not cached.')

@@ -92,6 +92,13 @@ def render(folder, synthetic=False):
     finish('grouping','4 · Do similar places group together without Köppen labels?',
            'Imagine sorting places into piles by their measurements alone. We ask K-means to form five or thirty piles, then check whether pairs of places fall together as often as Köppen would suggest. The adjusted Rand index is 1 for identical groupings and near 0 for chance agreement. It is not a percentage.',
            'Start with reference climate. Even those measurements may group differently because K-means uses distance and Köppen uses thresholds. Compare raw AE with the two estimates. If only the estimates agree, climate may be recoverable with training even when other features dominate raw similarity.','agreement')
+    for error in folder.glob("*-H6-error.txt"):
+        html.append(f"<aside>H6 incomplete. Inspect {error.name} before interpreting constraints.</aside>")
+    constraint=folder/"constraint-fold.csv"
+    if constraint.exists():
+        values=read("constraint-fold")
+        table=values.groupby(["model","treatment"])[["raw_negative","mae_mm","rmse_mm"]].mean()
+        html.append("<details><summary>Does enforcing nonnegative precipitation help?</summary><p>Compare raw and clipped errors in mm, averaged over months. Train constrains only training locations. Ball constrains the full unit ball. Raw negative is the fraction below zero before clipping, ignoring solver noise.</p>"+table.round(4).to_html()+"</details>")
     html.append('<hr><details><summary>All data tables and diagnostics</summary><nav>')
     for path in sorted(folder.glob('*.csv')):
         html.append(f'<a href="{path.name}">{path.name}</a><br>')

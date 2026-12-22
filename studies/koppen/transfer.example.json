@@ -1,0 +1,16 @@
+{
+  "classes": 30,
+  "seeds": [17, 31, 53],
+  "budgets": [100, 500, 1000, 10000],
+  "models": ["ridge", "xgb"],
+  "ridge_penalty": 0.01,
+  "embedding_available": null,
+  "tasks": {
+    "drydown": {
+      "source": null, "version": null, "support": null,
+      "units": "volumetric fraction per day", "independence": null,
+      "protocol": null, "features": [], "days": 5, "rows": 3, "event": false,
+      "cutoff": null, "end": null, "margin": null
+    }
+  }
+}

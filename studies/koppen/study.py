@@ -13,6 +13,7 @@ from sklearn.neighbors import BallTree
 from xgboost import XGBRegressor
 from climate import MONTHS, stats, classify
 from report import render
+from provenance import workspace, atomic, grid_keys
 
 AE=[f'A{i:02}' for i in range(64)]
 G=['lat','abs_lat','sin_lon','cos_lon','elevation']
@@ -30,9 +31,13 @@ def splits(d,group):
         yield name,train,test
 
 
-def predict(x,y,folds,method):
+def predict(x,y,folds,method,checkpoint=None):
     out=np.full_like(y,np.nan)
-    for _,train,test in folds:
+    for number,(_,train,test) in enumerate(folds):
+        path=checkpoint.with_name(checkpoint.name+f"-{number}.npy") if checkpoint else None
+        if path and path.exists():
+            out[test]=np.load(path,allow_pickle=False)
+            continue
         if method=='ridge':
             model=make_pipeline(StandardScaler(),Ridge(alpha=10))
             out[test]=model.fit(x[train],y[train]).predict(x[test])
@@ -42,6 +47,9 @@ def predict(x,y,folds,method):
                                    random_state=42,tree_method='hist',n_jobs=4)
                 model.fit(x[train],y[train,j])
                 out[test,j]=model.predict(x[test])
+        if path:
+            with atomic(path) as tmp, tmp.open("wb") as stream:
+                np.save(stream,out[test])
     if not np.isfinite(out).all():
         raise ValueError('Missing predictions')
     return out
@@ -85,13 +93,19 @@ def cluster(d,spaces,ref,dest):
                     south=d.lat.to_numpy()<0
                     z[south]=np.roll(z[south],6,axis=2)
                     z=StandardScaler().fit_transform(z.reshape(-1,24))
-                def fit(seed,idx):
+                def fit(seed,idx,trial_name="full"):
+                    path=dest/"checkpoints"/f"{key}-{seed}-{trial_name}.npy"
+                    if path.exists():
+                        return np.load(path,allow_pickle=False)
                     model=(KMeans(k,n_init=5,random_state=seed) if method=='km'
                            else GaussianMixture(k,max_iter=500,reg_covar=1e-5,covariance_type='diag',random_state=seed))
                     model.fit(z[idx])
                     if method=='gmm' and not model.converged_:
                         return None
-                    return model.predict(z)
+                    partition=model.predict(z)
+                    with atomic(path) as tmp, tmp.open("wb") as out:
+                        np.save(out,partition)
+                    return partition
                 c=fit(42,slice(None))
                 if c is None:
                     results.append([key]+[np.nan]*5)
@@ -103,7 +117,7 @@ def cluster(d,spaces,ref,dest):
                 for seed in (17,31,53):
                     keep=~d.block.isin(pd.Series(d.block.unique()).sample(frac=.2,random_state=seed))
                     for target_list,idx in [(seeds,slice(None)),(subsets,keep)]:
-                        trial=fit(seed if target_list is seeds else 42,idx)
+                        trial=fit(seed if target_list is seeds else 42,idx,f"stability-{seed}-{target_list is seeds}")
                         target_list.append(np.nan if trial is None else ari(c,trial))
                 results.append([key,ari(target,c),m.normalized_mutual_info_score(target,c),
                                 ari(baseline,c) if baseline is not None else np.nan,np.mean(seeds),np.mean(subsets)])
@@ -123,7 +137,10 @@ def run(source,dest):
     y=d[MONTHS].to_numpy(float)
     if (y[:,12:]<0).any():
         raise ValueError('Negative reference precipitation')
-    dest.mkdir(parents=True,exist_ok=False)
+    if list(d.id)!=grid_keys(d):
+        raise ValueError("Use grid-keyed Study I inputs")
+    workspace(dest,[source,source.parent/"coverage.csv",source.parent/"beck_codes.csv"])
+    (dest/"checkpoints").mkdir(exist_ok=True)
     d['fold']=np.minimum(4,((d.lon+180)//72).astype(int))
     d.to_csv(dest/'sample.csv',index=False)
     ref=classify(y,d.lat)
@@ -133,10 +150,16 @@ def run(source,dest):
     rows,accuracy=[],[]
     for group in ['fold','continent']:
         folds=list(splits(d,group))
+        from constrained import compare
+        try:
+            compare(d, spaces["AE"], y, folds, group, dest)
+            (dest/(group+"-H6-error.txt")).unlink(missing_ok=True)
+        except (ValueError, RuntimeError, ImportError, ArithmeticError) as error:
+            (dest/(group+"-H6-error.txt")).write_text(str(error))
         for method in ['ridge','xgb']:
             for features,cols in [('geo',G),('AE',AE),('both',G+AE)]:
                 key=f'{group}-{method}-{features}'
-                p=predict(d[cols].to_numpy(),y,folds,method)
+                p=predict(d[cols].to_numpy(),y,folds,method,dest/"checkpoints"/key)
                 frame=pd.DataFrame(p.copy(),columns=MONTHS,index=d.id)
                 frame.to_csv(dest/f'raw-{key}.csv')
                 p[:,12:]=p[:,12:].clip(0)
